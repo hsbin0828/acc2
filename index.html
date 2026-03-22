@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>회계사 키우기 (CPA Simulator)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase (compat, 로컬 서버 또는 배포 환경에서 실행 권장) -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+</head>
+<body>
+  <div id="app">
+    <!-- 로그인 -->
+    <section id="screen-auth" class="screen active">
+      <div class="card auth-card">
+        <h1 class="game-title">회계사 키우기</h1>
+        <p class="subtitle">CPA Simulator</p>
+        <div class="auth-tabs">
+          <button type="button" class="tab-btn active" data-tab="login">로그인</button>
+          <button type="button" class="tab-btn" data-tab="register">회원가입</button>
+        </div>
+        <form id="form-login" class="auth-form">
+          <label>이메일</label>
+          <input type="email" id="login-email" required autocomplete="email" />
+          <label>비밀번호</label>
+          <input type="password" id="login-password" required autocomplete="current-password" />
+          <button type="submit" class="btn btn-primary btn-block">로그인</button>
+        </form>
+        <form id="form-register" class="auth-form hidden">
+          <label>이메일</label>
+          <input type="email" id="register-email" required autocomplete="email" />
+          <label>비밀번호 (6자 이상)</label>
+          <input type="password" id="register-password" required minlength="6" autocomplete="new-password" />
+          <button type="submit" class="btn btn-primary btn-block">회원가입</button>
+        </form>
+        <p id="auth-message" class="message" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- 메인 게임 (2D 캔버스 + 최소 HUD) -->
+    <section id="screen-game" class="screen">
+      <div class="game-shell">
+        <header class="game-hud-minimal">
+          <div class="hud-stats">
+            <span class="badge">Lv.<span id="stat-level">1</span></span>
+            <span>지식 <strong id="stat-knowledge">0</strong></span>
+            <span>체력 <strong id="stat-stamina">100</strong>/<span id="stat-max-stamina">100</span></span>
+            <span>집중 <strong id="stat-focus">100</strong></span>
+            <span>💰<strong id="stat-money">0</strong></span>
+          </div>
+          <div class="hud-time">
+            Day <strong id="game-day">1</strong>
+            <span id="game-clock">06:00</span>
+          </div>
+          <div class="hud-actions">
+            <button type="button" class="btn btn-small btn-primary" id="btn-exam">시험</button>
+            <button type="button" class="btn btn-small btn-secondary" id="btn-shop">상점</button>
+            <button type="button" class="btn btn-small btn-ghost" id="btn-menu-drawer" aria-expanded="false" aria-controls="drawer-menu">☰</button>
+            <button type="button" class="btn btn-small btn-ghost" id="btn-logout">나가기</button>
+          </div>
+        </header>
+
+        <div id="canvas-wrap" class="canvas-wrap">
+          <div id="phaser-game" class="phaser-root"></div>
+          <div id="zone-hint" class="zone-hint" role="status" aria-live="polite"></div>
+          <div class="touch-pad" id="touch-pad">
+            <button type="button" class="touch-btn touch-up" data-dir="up" aria-label="위">↑</button>
+            <div class="touch-row">
+              <button type="button" class="touch-btn" data-dir="left" aria-label="왼쪽">←</button>
+              <button type="button" class="touch-btn" data-dir="right" aria-label="오른쪽">→</button>
+            </div>
+            <button type="button" class="touch-btn touch-down" data-dir="down" aria-label="아래">↓</button>
+          </div>
+        </div>
+
+        <aside id="drawer-menu" class="drawer-menu" aria-hidden="true">
+          <div class="drawer-head">
+            <h2>상태 · 메뉴</h2>
+            <button type="button" class="btn btn-ghost" id="btn-close-drawer">닫기</button>
+          </div>
+          <div class="drawer-scroll">
+            <p class="char-line"><span id="char-title-display">회계 지망생</span></p>
+            <div class="status-chips">
+              <span class="chip" id="chip-sleep">수면: <span id="sleep-hours">0</span>/6h</span>
+              <span class="chip" id="chip-meal">식사: <span id="meal-count">0</span>/2회</span>
+            </div>
+            <div class="card daily-task drawer-card">
+              <h3>오늘의 과제</h3>
+              <p id="daily-task-text">공부 4시간 하기</p>
+              <div class="progress-wrap">
+                <div class="progress-bar" id="daily-task-bar"></div>
+              </div>
+              <p class="task-progress"><span id="daily-task-current">0</span> / <span id="daily-task-target">4</span> <span id="daily-task-unit">시간</span></p>
+            </div>
+            <p class="hint-small">WASD / 방향키로 이동 · 장소 안에서 <kbd>E</kbd> 또는 <kbd>Space</kbd>로 행동</p>
+            <div class="drawer-btns">
+              <button type="button" class="btn btn-secondary" id="btn-titles">칭호</button>
+              <button type="button" class="btn btn-secondary" id="btn-wrongnotes">오답노트</button>
+            </div>
+            <div class="card log-card drawer-card">
+              <h3>로그</h3>
+              <ul id="game-log" class="game-log"></ul>
+            </div>
+          </div>
+        </aside>
+        <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- 시험 -->
+    <section id="screen-exam" class="screen">
+      <div class="card exam-wrap">
+        <div class="exam-header">
+          <button type="button" class="btn btn-ghost" id="exam-back">← 돌아가기</button>
+          <div class="exam-timer" id="exam-timer">남은 시간: 03:00</div>
+        </div>
+        <div id="exam-body"></div>
+        <div id="exam-result" class="hidden"></div>
+      </div>
+    </section>
+
+    <!-- 상점 모달 -->
+    <div id="modal-shop" class="modal" aria-hidden="true">
+      <div class="modal-backdrop" data-close-shop></div>
+      <div class="modal-content card">
+        <div class="modal-head">
+          <h2>상점</h2>
+          <button type="button" class="btn btn-ghost" id="shop-close">닫기</button>
+        </div>
+        <p class="shop-money">보유: <strong id="shop-money-display">0</strong>원</p>
+        <ul id="shop-list" class="shop-list"></ul>
+      </div>
+    </div>
+
+    <!-- 칭호 모달 -->
+    <div id="modal-titles" class="modal" aria-hidden="true">
+      <div class="modal-backdrop" data-close-titles></div>
+      <div class="modal-content card">
+        <div class="modal-head">
+          <h2>칭호</h2>
+          <button type="button" class="btn btn-ghost" data-close-titles>닫기</button>
+        </div>
+        <ul id="titles-list" class="titles-list"></ul>
+      </div>
+    </div>
+
+    <!-- 오답노트 모달 -->
+    <div id="modal-wrong" class="modal" aria-hidden="true">
+      <div class="modal-backdrop" data-close-wrong></div>
+      <div class="modal-content card">
+        <div class="modal-head">
+          <h2>오답노트</h2>
+          <button type="button" class="btn btn-ghost" data-close-wrong>닫기</button>
+        </div>
+        <ul id="wrong-list" class="wrong-list"></ul>
+      </div>
+    </div>
+
+    <!-- 랜덤 이벤트 -->
+    <div id="modal-event" class="modal" aria-hidden="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-content card event-modal">
+        <h2 id="event-title">이벤트</h2>
+        <p id="event-desc"></p>
+        <div id="event-actions" class="event-actions"></div>
+      </div>
+    </div>
+
+    <div id="loading-overlay" class="loading-overlay hidden">
+      <p>불러오는 중…</p>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <script src="shop.js"></script>
+  <script src="exam.js"></script>
+  <script src="world.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
